@@ -25,9 +25,9 @@
             background: white;
             border-radius: 20px;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-            max-width: 900px;
-            width: 100%;
-            padding: 40px;
+            max-width: 1200px;
+            width: 95%;
+            padding: 50px 60px;
         }
 
         header {
@@ -63,6 +63,10 @@
             font-weight: 600;
             transition: all 0.3s;
             position: relative;
+        }
+
+        .tab-btn:hover {
+            color: #666;
         }
 
         .tab-btn.active {
@@ -305,7 +309,7 @@
 
         .hour-label {
             font-weight: 600;
-            color: #D4AF37;
+            color: #f9cd3c;
             display: flex;
             align-items: center;
             font-size: 0.95em;
@@ -393,14 +397,127 @@
                 width: 3px !important;
             }
         }
+
+        /* Login Styles */
+        .login-container {
+            max-width: 400px;
+            margin: 0 auto;
+            text-align: center;
+        }
+
+        .login-form {
+            background: #f9f9f9;
+            padding: 30px;
+            border-radius: 15px;
+            margin-top: 20px;
+        }
+
+        .login-form input {
+            width: 100%;
+            padding: 12px 15px;
+            margin-bottom: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1em;
+            transition: border-color 0.3s;
+        }
+
+        .login-form input:focus {
+            outline: none;
+            border-color: #D4AF37;
+        }
+
+        .login-form button {
+            width: 100%;
+            margin-bottom: 10px;
+        }
+
+        .login-error {
+            color: #ff6b6b;
+            margin-bottom: 15px;
+            font-size: 0.9em;
+        }
+
+        .login-success {
+            color: #4caf50;
+            margin-bottom: 15px;
+            font-size: 0.9em;
+        }
+
+        .user-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 10px;
+        }
+
+        .user-name {
+            font-weight: 600;
+            color: #D4AF37;
+        }
+
+        .btn-logout {
+            background: #ff6b6b;
+            padding: 8px 15px;
+            font-size: 0.9em;
+        }
+
+        .btn-logout:hover {
+            background: #ff5252;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .register-link {
+            color: #D4AF37;
+            cursor: pointer;
+            text-decoration: underline;
+        }
+
+        .register-link:hover {
+            color: #DAA520;
+        }
     </style>
 </head>
 <body>
-    <div class="container">
+    <!-- Login Screen -->
+    <div id="loginScreen" class="container">
         <header>
-            <h1>📋 Planify</h1>
+            <h1>Planify</h1>
             <p class="subtitle">Plan your day, build your habits, achieve your goals</p>
         </header>
+        <div class="login-container">
+            <div class="login-form">
+                <h2 id="loginTitle">Login</h2>
+                <div id="loginMessage"></div>
+                <input type="text" id="username" placeholder="Username" maxlength="20">
+                <input type="password" id="password" placeholder="Password" maxlength="20">
+                <button onclick="handleLogin()" id="loginBtn">Login</button>
+                <p>
+                    <span id="registerText">Don't have an account?</span>
+                    <span class="register-link" onclick="toggleRegisterMode()" id="registerLink">Register</span>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App -->
+    <div id="mainApp" class="container hidden">
+        <header>
+            <h1>Planify</h1>
+            <p class="subtitle">Plan your day, build your habits, achieve your goals</p>
+        </header>
+
+        <!-- User Info -->
+        <div class="user-info">
+            <span class="user-name" id="userDisplayName"></span>
+            <button class="btn-logout" onclick="logout()">Logout</button>
+        </div>
 
         <!-- Stats Section -->
         <div class="stats">
@@ -424,9 +541,9 @@
 
         <!-- Tabs -->
         <div class="tabs">
-            <button class="tab-btn active" data-tab="schedule">📅 Day Schedule</button>
-            <button class="tab-btn" data-tab="tasks">📝 Quick Tasks</button>
-            <button class="tab-btn" data-tab="habits">⭐ Habits</button>
+            <button class="tab-btn active" data-tab="schedule">Day Schedule</button>
+            <button class="tab-btn" data-tab="tasks">Quick Tasks</button>
+            <button class="tab-btn" data-tab="habits">Habits</button>
         </div>
 
         <!-- Schedule Tab -->
@@ -479,6 +596,12 @@
     </div>
 
     <script>
+        // Authentication data
+        const authData = {
+            currentUser: null,
+            users: {}
+        };
+
         // Data structure
         const data = {
             tasks: [],
@@ -488,12 +611,147 @@
 
         // Initialize
         function init() {
-            loadData();
+            loadAuthData();
+            checkLoginStatus();
+            setupTabListeners();
+            setupEnterKeys();
+        }
+
+        // Load auth data from localStorage
+        function loadAuthData() {
+            const savedAuth = localStorage.getItem('planifyAuth');
+            if (savedAuth) {
+                Object.assign(authData, JSON.parse(savedAuth));
+            }
+        }
+
+        // Save auth data to localStorage
+        function saveAuthData() {
+            localStorage.setItem('planifyAuth', JSON.stringify(authData));
+        }
+
+        // Check if user is logged in
+        function checkLoginStatus() {
+            if (authData.currentUser) {
+                loadUserData(authData.currentUser);
+                showMainApp();
+            } else {
+                showLoginScreen();
+            }
+        }
+
+        // Show login screen
+        function showLoginScreen() {
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('mainApp').classList.add('hidden');
+        }
+
+        // Show main app
+        function showMainApp() {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('mainApp').classList.remove('hidden');
+            document.getElementById('userDisplayName').textContent = authData.currentUser;
             renderSchedule();
             renderTasks();
             renderHabits();
             updateStats();
-            setupTabListeners();
+        }
+
+        // Toggle between login and register
+        let isRegisterMode = false;
+        function toggleRegisterMode() {
+            isRegisterMode = !isRegisterMode;
+            document.getElementById('loginTitle').textContent = isRegisterMode ? 'Register' : 'Login';
+            document.getElementById('loginBtn').textContent = isRegisterMode ? 'Register' : 'Login';
+            document.getElementById('registerText').textContent = isRegisterMode ? 'Already have an account?' : "Don't have an account?";
+            document.getElementById('registerLink').textContent = isRegisterMode ? 'Login' : 'Register';
+            document.getElementById('loginMessage').innerHTML = '';
+        }
+
+        // Handle login/register
+        function handleLogin() {
+            const username = document.getElementById('username').value.trim().toLowerCase();
+            const password = document.getElementById('password').value.trim();
+            const messageEl = document.getElementById('loginMessage');
+
+            if (!username || !password) {
+                messageEl.innerHTML = '<div class="login-error">Please enter username and password</div>';
+                return;
+            }
+
+            if (isRegisterMode) {
+                // Register new user
+                if (authData.users[username]) {
+                    messageEl.innerHTML = '<div class="login-error">Username already exists</div>';
+                    return;
+                }
+                authData.users[username] = { password: password, data: { tasks: [], habits: [], scheduledTasks: [] } };
+                authData.currentUser = username;
+                saveAuthData();
+                messageEl.innerHTML = '<div class="login-success">Account created successfully!</div>';
+                setTimeout(() => {
+                    loadUserData(username);
+                    showMainApp();
+                }, 500);
+            } else {
+                // Login existing user
+                if (!authData.users[username] || authData.users[username].password !== password) {
+                    messageEl.innerHTML = '<div class="login-error">Invalid username or password</div>';
+                    return;
+                }
+                authData.currentUser = username;
+                saveAuthData();
+                loadUserData(username);
+                showMainApp();
+            }
+        }
+
+        // Load user-specific data
+        function loadUserData(username) {
+            if (authData.users[username]) {
+                Object.assign(data, authData.users[username].data);
+            }
+        }
+
+        // Save user data
+        function saveUserData() {
+            if (authData.currentUser && authData.users[authData.currentUser]) {
+                authData.users[authData.currentUser].data = { ...data };
+                saveAuthData();
+            }
+        }
+
+        // Logout
+        function logout() {
+            authData.currentUser = null;
+            saveAuthData();
+            document.getElementById('username').value = '';
+            document.getElementById('password').value = '';
+            document.getElementById('loginMessage').innerHTML = '';
+            isRegisterMode = false;
+            toggleRegisterMode();
+            showLoginScreen();
+        }
+
+        // Setup enter keys for login form
+        function setupEnterKeys() {
+            document.getElementById('username').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') handleLogin();
+            });
+            document.getElementById('password').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') handleLogin();
+            });
+
+            // Main app enter keys
+            document.getElementById('taskInput').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') addTask();
+            });
+            document.getElementById('habitInput').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') addHabit();
+            });
+            document.getElementById('scheduleTaskInput').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') addScheduledTask();
+            });
         }
 
         // Render Schedule
@@ -663,7 +921,7 @@
             if (data.tasks.length === 0) {
                 taskList.innerHTML = `
                     <div class="empty-state">
-                        <p>🎯 No tasks yet!</p>
+                        <p> No tasks yet!</p>
                         <p>Add your first task to get started</p>
                     </div>
                 `;
@@ -751,7 +1009,7 @@
             if (data.habits.length === 0) {
                 habitList.innerHTML = `
                     <div class="empty-state">
-                        <p>⭐ Build better habits!</p>
+                        <p>Build better habits!</p>
                         <p>Add your first habit and start your journey</p>
                     </div>
                 `;
@@ -764,7 +1022,7 @@
                            onchange="toggleHabit(${habit.id})">
                     <div class="task-content">
                         <div class="habit-text">${escapeHtml(habit.text)}</div>
-                        <div class="task-meta">🔥 Streak: ${habit.streak} days | Target: ${habit.target} days</div>
+                        <div class="task-meta">Streak: ${habit.streak} days | Target: ${habit.target} days</div>
                     </div>
                     <div class="task-actions">
                         <button class="btn-delete" onclick="deleteHabit(${habit.id})">Delete</button>
@@ -791,14 +1049,11 @@
 
         // Local Storage
         function saveData() {
-            localStorage.setItem('planifyData', JSON.stringify(data));
+            saveUserData();
         }
 
         function loadData() {
-            const saved = localStorage.getItem('planifyData');
-            if (saved) {
-                Object.assign(data, JSON.parse(saved));
-            }
+            // Data is now loaded via loadUserData() after login
         }
 
         // Utility
@@ -810,15 +1065,6 @@
 
         // Enter key support
         document.addEventListener('DOMContentLoaded', function() {
-            document.getElementById('taskInput').addEventListener('keypress', function(e) {
-                if (e.key === 'Enter') addTask();
-            });
-            document.getElementById('habitInput').addEventListener('keypress', function(e) {
-                if (e.key === 'Enter') addHabit();
-            });
-            document.getElementById('scheduleTaskInput').addEventListener('keypress', function(e) {
-                if (e.key === 'Enter') addScheduledTask();
-            });
             init();
         });
     </script>
