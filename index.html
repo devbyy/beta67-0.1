@@ -4,6 +4,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Planify - Plan Your Day</title>
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+        import { getFirestore, doc, setDoc, getDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+
+        // Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyAQg3cTh7ZN8UAPo0rL9NU_uY6LtvvJprk",
+            authDomain: "final-1-1.firebaseapp.com",
+            projectId: "final-1-1",
+            storageBucket: "final-1-1.firebasestorage.app",
+            messagingSenderId: "307659868701",
+            appId: "1:307659868701:web:6afb5e9cc34d9b220054f4"
+        };
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // Make Firebase available globally
+        window.firebaseAuth = auth;
+        window.firebaseDb = db;
+        window.firebaseFunctions = { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, doc, setDoc, getDoc, updateDoc };
+    </script>
     <style>
         * {
             margin: 0;
@@ -495,8 +521,8 @@
             <div class="login-form">
                 <h2 id="loginTitle">Login</h2>
                 <div id="loginMessage"></div>
-                <input type="text" id="username" placeholder="Username" maxlength="20">
-                <input type="password" id="password" placeholder="Password" maxlength="20">
+                <input type="email" id="username" placeholder="Email" maxlength="50">
+                <input type="password" id="password" placeholder="Password" maxlength="50">
                 <button onclick="handleLogin()" id="loginBtn">Login</button>
                 <p>
                     <span id="registerText">Don't have an account?</span>
@@ -596,12 +622,6 @@
     </div>
 
     <script>
-        // Authentication data
-        const authData = {
-            currentUser: null,
-            users: {}
-        };
-
         // Data structure
         const data = {
             tasks: [],
@@ -609,35 +629,23 @@
             scheduledTasks: []
         };
 
+        let currentUser = null;
+
         // Initialize
         function init() {
-            loadAuthData();
-            checkLoginStatus();
+            // Listen for auth state changes
+            window.firebaseFunctions.onAuthStateChanged(window.firebaseAuth, (user) => {
+                if (user) {
+                    currentUser = user;
+                    loadUserData();
+                    showMainApp();
+                } else {
+                    currentUser = null;
+                    showLoginScreen();
+                }
+            });
             setupTabListeners();
             setupEnterKeys();
-        }
-
-        // Load auth data from localStorage
-        function loadAuthData() {
-            const savedAuth = localStorage.getItem('planifyAuth');
-            if (savedAuth) {
-                Object.assign(authData, JSON.parse(savedAuth));
-            }
-        }
-
-        // Save auth data to localStorage
-        function saveAuthData() {
-            localStorage.setItem('planifyAuth', JSON.stringify(authData));
-        }
-
-        // Check if user is logged in
-        function checkLoginStatus() {
-            if (authData.currentUser) {
-                loadUserData(authData.currentUser);
-                showMainApp();
-            } else {
-                showLoginScreen();
-            }
         }
 
         // Show login screen
@@ -650,7 +658,7 @@
         function showMainApp() {
             document.getElementById('loginScreen').classList.add('hidden');
             document.getElementById('mainApp').classList.remove('hidden');
-            document.getElementById('userDisplayName').textContent = authData.currentUser;
+            document.getElementById('userDisplayName').textContent = currentUser.email.split('@')[0];
             renderSchedule();
             renderTasks();
             renderHabits();
@@ -669,68 +677,90 @@
         }
 
         // Handle login/register
-        function handleLogin() {
-            const username = document.getElementById('username').value.trim().toLowerCase();
+        async function handleLogin() {
+            const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value.trim();
             const messageEl = document.getElementById('loginMessage');
 
             if (!username || !password) {
-                messageEl.innerHTML = '<div class="login-error">Please enter username and password</div>';
+                messageEl.innerHTML = '<div class="login-error">Please enter email and password</div>';
                 return;
             }
 
-            if (isRegisterMode) {
-                // Register new user
-                if (authData.users[username]) {
-                    messageEl.innerHTML = '<div class="login-error">Username already exists</div>';
-                    return;
+            // Use email format for Firebase
+            const email = username.includes('@') ? username : username + '@planify.local';
+
+            try {
+                if (isRegisterMode) {
+                    // Register new user
+                    await window.firebaseFunctions.createUserWithEmailAndPassword(window.firebaseAuth, email, password);
+                    // Create initial data document
+                    await window.firebaseFunctions.setDoc(window.firebaseFunctions.doc(window.firebaseDb, 'users', currentUser.uid), {
+                        tasks: [],
+                        habits: [],
+                        scheduledTasks: []
+                    });
+                    messageEl.innerHTML = '<div class="login-success">Account created successfully!</div>';
+                } else {
+                    // Login existing user
+                    await window.firebaseFunctions.signInWithEmailAndPassword(window.firebaseAuth, email, password);
                 }
-                authData.users[username] = { password: password, data: { tasks: [], habits: [], scheduledTasks: [] } };
-                authData.currentUser = username;
-                saveAuthData();
-                messageEl.innerHTML = '<div class="login-success">Account created successfully!</div>';
-                setTimeout(() => {
-                    loadUserData(username);
-                    showMainApp();
-                }, 500);
-            } else {
-                // Login existing user
-                if (!authData.users[username] || authData.users[username].password !== password) {
-                    messageEl.innerHTML = '<div class="login-error">Invalid username or password</div>';
-                    return;
+            } catch (error) {
+                let errorMessage = 'An error occurred';
+                if (error.code === 'auth/user-not-found') {
+                    errorMessage = 'User not found';
+                } else if (error.code === 'auth/wrong-password') {
+                    errorMessage = 'Wrong password';
+                } else if (error.code === 'auth/email-already-in-use') {
+                    errorMessage = 'Email already in use';
+                } else if (error.code === 'auth/weak-password') {
+                    errorMessage = 'Password should be at least 6 characters';
                 }
-                authData.currentUser = username;
-                saveAuthData();
-                loadUserData(username);
-                showMainApp();
+                messageEl.innerHTML = '<div class="login-error">' + errorMessage + '</div>';
             }
         }
 
-        // Load user-specific data
-        function loadUserData(username) {
-            if (authData.users[username]) {
-                Object.assign(data, authData.users[username].data);
+        // Load user data from Firestore
+        async function loadUserData() {
+            if (!currentUser) return;
+            try {
+                const docRef = window.firebaseFunctions.doc(window.firebaseDb, 'users', currentUser.uid);
+                const docSnap = await window.firebaseFunctions.getDoc(docRef);
+                if (docSnap.exists()) {
+                    Object.assign(data, docSnap.data());
+                } else {
+                    // Initialize empty data if not exists
+                    data.tasks = [];
+                    data.habits = [];
+                    data.scheduledTasks = [];
+                }
+            } catch (error) {
+                console.error('Error loading data:', error);
             }
         }
 
-        // Save user data
-        function saveUserData() {
-            if (authData.currentUser && authData.users[authData.currentUser]) {
-                authData.users[authData.currentUser].data = { ...data };
-                saveAuthData();
+        // Save user data to Firestore
+        async function saveUserData() {
+            if (!currentUser) return;
+            try {
+                await window.firebaseFunctions.updateDoc(window.firebaseFunctions.doc(window.firebaseDb, 'users', currentUser.uid), data);
+            } catch (error) {
+                console.error('Error saving data:', error);
             }
         }
 
         // Logout
-        function logout() {
-            authData.currentUser = null;
-            saveAuthData();
-            document.getElementById('username').value = '';
-            document.getElementById('password').value = '';
-            document.getElementById('loginMessage').innerHTML = '';
-            isRegisterMode = false;
-            toggleRegisterMode();
-            showLoginScreen();
+        async function logout() {
+            try {
+                await window.firebaseFunctions.signOut(window.firebaseAuth);
+                document.getElementById('username').value = '';
+                document.getElementById('password').value = '';
+                document.getElementById('loginMessage').innerHTML = '';
+                isRegisterMode = false;
+                toggleRegisterMode();
+            } catch (error) {
+                console.error('Error signing out:', error);
+            }
         }
 
         // Setup enter keys for login form
@@ -785,7 +815,7 @@
         }
 
         // Add Scheduled Task
-        function addScheduledTask() {
+        async function addScheduledTask() {
             const input = document.getElementById('scheduleTaskInput');
             const hourSelect = document.getElementById('scheduleHourSelect');
             const name = input.value.trim();
@@ -810,7 +840,7 @@
             };
 
             data.scheduledTasks.push(task);
-            saveData();
+            await saveData();
             renderSchedule();
             updateStats();
             input.value = '';
@@ -819,20 +849,20 @@
         }
 
         // Toggle Scheduled Task
-        function toggleScheduledTask(id) {
+        async function toggleScheduledTask(id) {
             const task = data.scheduledTasks.find(t => t.id === id);
             if (task) {
                 task.completed = !task.completed;
-                saveData();
+                await saveData();
                 renderSchedule();
                 updateStats();
             }
         }
 
         // Delete Scheduled Task
-        function deleteScheduledTask(id) {
+        async function deleteScheduledTask(id) {
             data.scheduledTasks = data.scheduledTasks.filter(t => t.id !== id);
-            saveData();
+            await saveData();
             renderSchedule();
             updateStats();
         }
@@ -869,7 +899,7 @@
         }
 
         // Add Task
-        function addTask() {
+        async function addTask() {
             const input = document.getElementById('taskInput');
             const text = input.value.trim();
 
@@ -886,7 +916,7 @@
             };
 
             data.tasks.unshift(task);
-            saveData();
+            await saveData();
             renderTasks();
             updateStats();
             input.value = '';
@@ -894,21 +924,21 @@
         }
 
         // Complete Task
-        function toggleTask(id) {
+        async function toggleTask(id) {
             const task = data.tasks.find(t => t.id === id);
             if (task) {
                 task.completed = !task.completed;
-                saveData();
+                await saveData();
                 renderTasks();
                 updateStats();
             }
         }
 
         // Delete Task
-        function deleteTask(id) {
+        async function deleteTask(id) {
             if (confirm('Delete this task?')) {
                 data.tasks = data.tasks.filter(t => t.id !== id);
-                saveData();
+                await saveData();
                 renderTasks();
                 updateStats();
             }
@@ -944,7 +974,7 @@
         }
 
         // Add Habit
-        function addHabit() {
+        async function addHabit() {
             const input = document.getElementById('habitInput');
             const target = document.getElementById('habitTarget');
             const text = input.value.trim();
@@ -966,7 +996,7 @@
             };
 
             data.habits.unshift(habit);
-            saveData();
+            await saveData();
             renderHabits();
             updateStats();
             input.value = '';
@@ -975,7 +1005,7 @@
         }
 
         // Complete Habit
-        function toggleHabit(id) {
+        async function toggleHabit(id) {
             const habit = data.habits.find(h => h.id === id);
             if (habit) {
                 habit.completed = !habit.completed;
@@ -986,17 +1016,17 @@
                         habit.lastCompleted = today;
                     }
                 }
-                saveData();
+                await saveData();
                 renderHabits();
                 updateStats();
             }
         }
 
         // Delete Habit
-        function deleteHabit(id) {
+        async function deleteHabit(id) {
             if (confirm('Delete this habit?')) {
                 data.habits = data.habits.filter(h => h.id !== id);
-                saveData();
+                await saveData();
                 renderHabits();
                 updateStats();
             }
@@ -1047,9 +1077,9 @@
             document.getElementById('habitStreak').textContent = maxStreak;
         }
 
-        // Local Storage
-        function saveData() {
-            saveUserData();
+        // Local Storage (now Firebase)
+        async function saveData() {
+            await saveUserData();
         }
 
         function loadData() {
